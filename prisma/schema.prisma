@@ -1,0 +1,222 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Get a free hosted Postgres database in seconds: `npx create-db`
+generator client {
+  provider = "prisma-client-js"
+}
+
+// prisma/schema.prisma
+datasource db {
+  provider = "postgresql"
+  // uncomment next line if you use Prisma <5.10
+  // directUrl = env("DATABASE_URL_UNPOOLED")
+}
+
+enum UserRole {
+  SUPER_ADMIN
+  ADMIN
+  LEADER
+}
+
+enum EmploymentStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum RfidCardStatus {
+  ACTIVE
+  REVOKED
+}
+
+enum AttendanceStatus {
+  PRESENT
+  LATE
+  LEAVE
+  SICK
+  OFF
+  ABSENT
+}
+
+enum AttendanceLogResultType {
+  CHECKIN_ACCEPTED
+  CHECKOUT_ACCEPTED
+  UNKNOWN_CARD
+  INACTIVE_CARD
+  INACTIVE_EMPLOYEE
+  OUTSIDE_WINDOW
+  DUPLICATE_SCAN
+  ERROR
+}
+
+enum LeaveType {
+  IZIN
+  SAKIT
+  CUTI
+}
+
+model User {
+  id           String   @id @default(cuid())
+  name         String
+  email        String   @unique
+  passwordHash String
+  role         UserRole
+  photoUrl     String?
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  employee       Employee?
+  attendanceLogs AttendanceLog[] @relation("KioskAdminAttendanceLogs")
+  leaveRecords   LeaveRecord[]
+}
+
+model Department {
+  id          String   @id @default(cuid())
+  code        String   @unique
+  name        String
+  description String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  employees Employee[]
+}
+
+model AttendanceGroup {
+  id                   String   @id @default(cuid())
+  name                 String
+  checkInTime          String
+  checkOutTime         String
+  checkInWindowStart   String
+  checkInWindowEnd     String
+  checkOutWindowStart  String
+  checkOutWindowEnd    String
+  lateToleranceMinutes Int      @default(0)
+  activeDays           Int[]
+  isOvernightShift     Boolean  @default(false)
+  isActive             Boolean  @default(true)
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  employees                Employee[]
+  employeeAttendanceGroups EmployeeAttendanceGroup[]
+  attendances              Attendance[]
+}
+
+model Employee {
+  id                String           @id @default(cuid())
+  employeeCode      String           @unique
+  fullName          String
+  employmentStatus  EmploymentStatus @default(ACTIVE)
+  isActive          Boolean          @default(true)
+  departmentId      String
+  photoUrl          String?
+  /// @deprecated Dipertahankan sementara untuk migrasi aman ke EmployeeAttendanceGroup.
+  attendanceGroupId String
+  userId            String?          @unique
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+
+  department               Department                @relation(fields: [departmentId], references: [id])
+  attendanceGroup          AttendanceGroup           @relation(fields: [attendanceGroupId], references: [id])
+  user                     User?                     @relation(fields: [userId], references: [id])
+  rfidCards                RfidCard[]
+  attendances              Attendance[]
+  attendanceLogs           AttendanceLog[]
+  leaveRecords             LeaveRecord[]
+  employeeAttendanceGroups EmployeeAttendanceGroup[]
+
+  @@index([departmentId])
+  @@index([attendanceGroupId])
+}
+
+model EmployeeAttendanceGroup {
+  id                String   @id @default(cuid())
+  employeeId        String
+  attendanceGroupId String
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  employee        Employee        @relation(fields: [employeeId], references: [id])
+  attendanceGroup AttendanceGroup @relation(fields: [attendanceGroupId], references: [id])
+
+  @@unique([employeeId, attendanceGroupId])
+  @@index([employeeId])
+  @@index([attendanceGroupId])
+}
+
+model RfidCard {
+  id         String         @id @default(cuid())
+  uid        String         @unique
+  employeeId String
+  status     RfidCardStatus @default(ACTIVE)
+  assignedAt DateTime       @default(now())
+  revokedAt  DateTime?
+  createdAt  DateTime       @default(now())
+  updatedAt  DateTime       @updatedAt
+
+  employee Employee @relation(fields: [employeeId], references: [id])
+
+  @@index([employeeId])
+}
+
+model Attendance {
+  id                      String           @id @default(cuid())
+  employeeId              String
+  attendanceGroupId       String
+  attendanceDate          DateTime
+  checkInAt               DateTime?
+  checkOutAt              DateTime?
+  isLate                  Boolean          @default(false)
+  status                  AttendanceStatus @default(PRESENT)
+  attendanceGroupSnapshot Json?
+  createdAt               DateTime         @default(now())
+  updatedAt               DateTime         @updatedAt
+
+  employee        Employee        @relation(fields: [employeeId], references: [id])
+  attendanceGroup AttendanceGroup @relation(fields: [attendanceGroupId], references: [id])
+  attendanceLogs  AttendanceLog[]
+
+  @@unique([employeeId, attendanceGroupId, attendanceDate])
+  @@index([employeeId, attendanceDate])
+}
+
+model AttendanceLog {
+  id           String                  @id @default(cuid())
+  scannedAt    DateTime                @default(now())
+  uidInput     String
+  employeeId   String?
+  kioskAdminId String?
+  attendanceId String?
+  resultType   AttendanceLogResultType
+  message      String?
+  createdAt    DateTime                @default(now())
+  updatedAt    DateTime                @updatedAt
+
+  employee   Employee?   @relation(fields: [employeeId], references: [id])
+  kioskAdmin User?       @relation("KioskAdminAttendanceLogs", fields: [kioskAdminId], references: [id])
+  attendance Attendance? @relation(fields: [attendanceId], references: [id])
+
+  @@index([employeeId])
+  @@index([kioskAdminId])
+  @@index([attendanceId])
+  @@index([uidInput, scannedAt])
+}
+
+model LeaveRecord {
+  id          String    @id @default(cuid())
+  employeeId  String
+  date        DateTime
+  leaveType   LeaveType
+  reason      String?
+  createdById String
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  employee  Employee @relation(fields: [employeeId], references: [id])
+  createdBy User     @relation(fields: [createdById], references: [id])
+
+  @@index([employeeId, date])
+  @@index([createdById])
+}
